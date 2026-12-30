@@ -101,8 +101,13 @@ function join(id) {
   peer = new Peer();
 
   peer.on('open', () => {
-    // Stream vazio só para o WebRTC abrir a conexão (quem assiste não envia tela)
+    // Stream falso só para o WebRTC abrir a conexão. Precisa ter uma faixa de
+    // vídeo E uma de áudio; senão o navegador de quem transmite não envia o som.
     const dummy = document.createElement('canvas').captureStream();
+    const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    audioCtx.resume().catch(() => {});
+    const silencio = audioCtx.createMediaStreamDestination();
+    dummy.addTrack(silencio.stream.getAudioTracks()[0]);
     const call = peer.call(id, dummy);
     setStatus('Conectando...');
 

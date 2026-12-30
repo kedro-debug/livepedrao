@@ -46,7 +46,7 @@ let viewers = 0;
 // ---------- Quem compartilha ----------
 $('startBtn').onclick = async () => {
   try {
-    stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+    stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
   } catch (e) {
     setStatus('Compartilhamento cancelado ou não permitido.');
     return;

@@ -15,6 +15,7 @@
   #link{word-break:break-all;background:#222;padding:12px;border-radius:8px;line-height:1.6}
   #link a{color:#7dd3fc}
   #status{margin:12px;color:#aaa;min-height:1.2em}
+  #audioWarn{color:#fbbf24;margin:8px;min-height:1.2em}
   video{width:100%;max-width:960px;background:#000;border-radius:8px}
 </style>
 </head>
@@ -32,12 +33,15 @@
 </div>
 
 <div id="status"></div>
+<div id="audioWarn"></div>
+<button id="unmuteBtn" style="display:none">Clique aqui para ouvir o som</button>
 <video id="video" autoplay playsinline controls></video>
 
 <script>
 const $ = id => document.getElementById(id);
 const video = $('video');
 const setStatus = t => $('status').textContent = t;
+const setWarn = t => $('audioWarn').textContent = t;
 const params = new URLSearchParams(location.search);
 let peer = null;
 let stream = null;
@@ -46,11 +50,18 @@ let viewers = 0;
 // ---------- Quem compartilha ----------
 $('startBtn').onclick = async () => {
   try {
+    // audio:true pede o som. O navegador só entrega áudio se a opção
+    // "Compartilhar áudio" estiver marcada na janela de escolha.
     stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
   } catch (e) {
     setStatus('Compartilhamento cancelado ou não permitido.');
     return;
   }
+
+  const hasAudio = stream.getAudioTracks().length > 0;
+  setWarn(hasAudio
+    ? ''
+    : 'ATENÇÃO: nenhum som foi capturado. Pare e compartilhe de novo marcando "Compartilhar áudio" (aba do navegador ou tela inteira no Windows).');
 
   const id = 'tela-' + Math.random().toString(36).slice(2, 8);
   peer = new Peer(id);
@@ -58,16 +69,16 @@ $('startBtn').onclick = async () => {
   peer.on('open', () => {
     const url = location.origin + location.pathname + '?sala=' + id;
     $('link').innerHTML = 'Envie este link para quem vai assistir:<br><a href="' + url + '">' + url + '</a><br>Código: <b>' + id + '</b>';
-    setStatus('Compartilhando. Espectadores conectados: 0');
+    setStatus('Compartilhando' + (hasAudio ? ' com som' : ' SEM som') + '. Espectadores conectados: 0');
   });
 
   peer.on('call', call => {
     call.answer(stream);
     viewers++;
-    setStatus('Compartilhando. Espectadores conectados: ' + viewers);
+    setStatus('Compartilhando' + (hasAudio ? ' com som' : ' SEM som') + '. Espectadores conectados: ' + viewers);
     call.on('close', () => {
       viewers--;
-      setStatus('Compartilhando. Espectadores conectados: ' + viewers);
+      setStatus('Compartilhando' + (hasAudio ? ' com som' : ' SEM som') + '. Espectadores conectados: ' + viewers);
     });
   });
 
@@ -75,6 +86,7 @@ $('startBtn').onclick = async () => {
 
   stream.getVideoTracks()[0].onended = () => {
     setStatus('Compartilhamento encerrado.');
+    setWarn('');
     if (peer) peer.destroy();
     $('startBtn').disabled = false;
   };
@@ -96,7 +108,12 @@ function join(id) {
 
     call.on('stream', s => {
       video.srcObject = s;
-      setStatus('Conectado.');
+      video.muted = false;
+      video.volume = 1;
+      const temSom = s.getAudioTracks().length > 0;
+      setStatus(temSom ? 'Conectado com som.' : 'Conectado, mas a transmissão não tem som.');
+      // Navegadores bloqueiam som sem clique: tenta tocar e, se bloquear, mostra o botão
+      video.play().catch(() => { $('unmuteBtn').style.display = 'inline-block'; });
     });
     call.on('close', () => setStatus('Transmissão encerrada.'));
     call.on('error', () => setStatus('Falha na conexão.'));
@@ -104,6 +121,13 @@ function join(id) {
 
   peer.on('error', e => setStatus('Sala não encontrada ou erro: ' + e.type));
 }
+
+$('unmuteBtn').onclick = () => {
+  video.muted = false;
+  video.volume = 1;
+  video.play();
+  $('unmuteBtn').style.display = 'none';
+};
 
 $('joinBtn').onclick = () => join($('code').value.trim());
 

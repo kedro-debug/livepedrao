@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Compartilhar Tela</title>
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<style>
+  body{font-family:system-ui,sans-serif;background:#111;color:#eee;margin:0;padding:24px;text-align:center}
+  h2{margin:8px 0 20px}
+  button{background:#2563eb;color:#fff;border:0;padding:12px 20px;border-radius:8px;font-size:16px;cursor:pointer;margin:6px}
+  button:disabled{background:#555;cursor:default}
+  input{padding:10px;border-radius:8px;border:1px solid #444;background:#222;color:#eee;font-size:16px;width:220px}
+  .box{margin:14px auto;max-width:720px}
+  #link{word-break:break-all;background:#222;padding:12px;border-radius:8px;line-height:1.6}
+  #link a{color:#7dd3fc}
+  #status{margin:12px;color:#aaa;min-height:1.2em}
+  video{width:100%;max-width:960px;background:#000;border-radius:8px}
+</style>
+</head>
+<body>
+<h2>Compartilhar Tela</h2>
+
+<div class="box" id="hostBox">
+  <button id="startBtn">Compartilhar minha tela</button>
+  <div id="link"></div>
+</div>
+
+<div class="box" id="viewerBox">
+  <input id="code" placeholder="Código da sala">
+  <button id="joinBtn">Assistir</button>
+</div>
+
+<div id="status"></div>
+<video id="video" autoplay playsinline controls></video>
+
+<script>
+const $ = id => document.getElementById(id);
+const video = $('video');
+const setStatus = t => $('status').textContent = t;
+const params = new URLSearchParams(location.search);
+let peer = null;
+let stream = null;
+let viewers = 0;
+
+// ---------- Quem compartilha ----------
+$('startBtn').onclick = async () => {
+  try {
+    stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
+  } catch (e) {
+    setStatus('Compartilhamento cancelado ou não permitido.');
+    return;
+  }
+
+  const id = 'tela-' + Math.random().toString(36).slice(2, 8);
+  peer = new Peer(id);
+
+  peer.on('open', () => {
+    const url = location.origin + location.pathname + '?sala=' + id;
+    $('link').innerHTML = 'Envie este link para quem vai assistir:<br><a href="' + url + '">' + url + '</a><br>Código: <b>' + id + '</b>';
+    setStatus('Compartilhando. Espectadores conectados: 0');
+  });
+
+  peer.on('call', call => {
+    call.answer(stream);
+    viewers++;
+    setStatus('Compartilhando. Espectadores conectados: ' + viewers);
+    call.on('close', () => {
+      viewers--;
+      setStatus('Compartilhando. Espectadores conectados: ' + viewers);
+    });
+  });
+
+  peer.on('error', e => setStatus('Erro: ' + e.type));
+
+  stream.getVideoTracks()[0].onended = () => {
+    setStatus('Compartilhamento encerrado.');
+    if (peer) peer.destroy();
+    $('startBtn').disabled = false;
+  };
+
+  $('startBtn').disabled = true;
+};
+
+// ---------- Quem assiste ----------
+function join(id) {
+  if (!id) return setStatus('Digite o código da sala.');
+  if (peer) peer.destroy();
+  peer = new Peer();
+
+  peer.on('open', () => {
+    // Stream vazio só para o WebRTC abrir a conexão (quem assiste não envia tela)
+    const dummy = document.createElement('canvas').captureStream();
+    const call = peer.call(id, dummy);
+    setStatus('Conectando...');
+
+    call.on('stream', s => {
+      video.srcObject = s;
+      setStatus('Conectado.');
+    });
+    call.on('close', () => setStatus('Transmissão encerrada.'));
+    call.on('error', () => setStatus('Falha na conexão.'));
+  });
+
+  peer.on('error', e => setStatus('Sala não encontrada ou erro: ' + e.type));
+}
+
+$('joinBtn').onclick = () => join($('code').value.trim());
+
+// Se o link tiver ?sala=..., já entra direto como espectador
+if (params.get('sala')) {
+  $('hostBox').style.display = 'none';
+  $('code').value = params.get('sala');
+  setStatus('Entrando na sala...');
+  join(params.get('sala'));
+}
+</script>
+</body>
+</html>
